@@ -3,6 +3,10 @@
 // The caller is never trusted: model, tools, token limits and request volume
 // are all decided here, on the server.
 
+// Vercel function time limit. The default on the Hobby plan is 10 seconds, which a long
+// wine list can exceed. 60 seconds is the Hobby maximum without Fluid compute.
+export const config = { maxDuration: 60 };
+
 // ---- Limits you can tune -------------------------------------------------
 const DAILY_SCAN_LIMIT = 10;        // new wine-list scans (requests containing an image) per IP per day
 const DAILY_SEARCH_LIMIT = 80;      // requests that use web search, per IP per day (a scan makes up to ~4)
@@ -152,6 +156,7 @@ export default async function handler(req, res) {
   }
 
   // ---- Forward ------------------------------------------------------------
+  const started = Date.now();
   try {
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -166,8 +171,26 @@ export default async function handler(req, res) {
     const data = await response.json();
     const retryAfter = response.headers.get('retry-after');
     if (retryAfter) res.setHeader('retry-after', retryAfter);
+
+    // Diagnostics: log failed or cut-off responses to the Vercel logs.
+    // Metadata only: no wine list text, images or user content is logged.
+    if (!response.ok || data.stop_reason === 'max_tokens') {
+      console.warn('Anthropic call needs attention', {
+        status: response.status,
+        stop_reason: data.stop_reason,
+        model: body.model,
+        max_tokens_sent: body.max_tokens,
+        output_tokens: data.usage?.output_tokens,
+        has_image: hasImage(input.messages),
+        uses_search: usesSearch,
+        ms: Date.now() - started,
+        error: data.error,
+      });
+    }
+
     res.status(response.status).json(data);
   } catch (err) {
+    console.error('Anthropic call threw', { message: err.message, ms: Date.now() - started });
     res.status(500).json({ error: err.message });
   }
 }
