@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ask Trevor Advent Calendar</title>
+<meta name="description" content="A new door every day until Christmas. Open today's and let Trevor pick the wine.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ask Trevor">
+<meta property="og:title" content="Ask Trevor Advent Calendar 🎄">
+<meta property="og:description" content="Tap to open today's door.">
+<meta property="og:url" content="https://asktrevor.app/advent.html">
+<meta property="og:image" content="https://asktrevor.app/advent-door.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A festive advent calendar door with a wreath, from Ask Trevor">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://asktrevor.app/advent-door.jpg">
+<meta name="theme-color" content="#0e1a2b">
+<style>
+  :root{
+    --night:#0e1a2b; --night2:#16263d; --wine:#7b1e2b; --wine-dark:#561320;
+    --gold:#d9b25f; --gold-light:#f1d58e; --cream:#fbf5e8; --pine:#1f5a3c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:Georgia,"Times New Roman",serif; color:var(--cream);
+    background:radial-gradient(ellipse at 50% 0%, var(--night2) 0%, var(--night) 65%);
+    min-height:100%; overflow-x:hidden; -webkit-tap-highlight-color:transparent;
+  }
+  #snow{position:fixed;inset:0;pointer-events:none;z-index:0}
+  main{position:relative;z-index:1;max-width:520px;margin:0 auto;padding:28px 20px 40px;text-align:center}
+  .brand{font-size:13px;letter-spacing:.28em;text-transform:uppercase;color:var(--gold)}
+  h1{font-weight:normal;font-size:30px;margin:8px 0 4px;line-height:1.15}
+  h1 em{color:var(--gold-light)}
+  .sub{font-size:15px;opacity:.75;font-style:italic;margin-bottom:26px}
+
+  /* Door */
+  .frame{
+    position:relative; width:min(78vw,300px); aspect-ratio:3/4.3; margin:0 auto;
+    perspective:1400px; border-radius:10px;
+    padding:12px; background:linear-gradient(145deg,#3a2414,#1f130a);
+    box-shadow:0 0 0 3px var(--gold), 0 18px 50px rgba(0,0,0,.55), 0 0 60px rgba(217,178,95,.15);
+  }
+  .inside{
+    position:absolute; inset:12px; border-radius:4px; overflow:hidden;
+    background:radial-gradient(circle at 50% 35%, #fff7df 0%, #f3e2b8 55%, #e2c88c 100%);
+    color:#3b1f12; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:22px 18px; text-align:center;
+  }
+  .inside .day{font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--wine)}
+  .inside h2{font-size:23px;margin:8px 0 10px;color:var(--wine-dark);line-height:1.15}
+  .inside p{font-size:16px;line-height:1.45}
+  .inside .glow{position:absolute;inset:0;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.7),transparent 60%);pointer-events:none}
+
+  .door{
+    position:absolute; inset:12px; border-radius:4px; cursor:pointer; border:none;
+    transform-origin:left center; transform-style:preserve-3d;
+    transition:transform 1.3s cubic-bezier(.6,.05,.25,1);
+    background:linear-gradient(160deg,#9a2a39 0%,var(--wine) 45%,var(--wine-dark) 100%);
+    box-shadow:inset 0 0 0 2px rgba(241,213,142,.55), inset 0 0 30px rgba(0,0,0,.35);
+    display:block; width:auto; font:inherit; color:inherit;
+  }
+  .door:focus-visible{outline:3px solid var(--gold-light);outline-offset:4px}
+  .frame.open .door{transform:rotateY(-108deg)}
+  .door::after{ /* back face shading while opening */
+    content:"";position:absolute;inset:0;border-radius:4px;background:linear-gradient(90deg,rgba(0,0,0,.0),rgba(0,0,0,.35));
+    opacity:0;transition:opacity 1.3s}
+  .frame.open .door::after{opacity:1}
+  .panel{position:absolute;left:12%;right:12%;border:2px solid rgba(241,213,142,.45);border-radius:3px;
+    box-shadow:inset 0 0 12px rgba(0,0,0,.35)}
+  .panel.top{top:8%;height:30%}
+  .panel.bottom{bottom:8%;height:40%}
+  .wreath{
+    position:absolute;left:50%;top:23%;transform:translate(-50%,-50%);width:44%;aspect-ratio:1;border-radius:50%;
+    background:
+      radial-gradient(circle,transparent 52%,var(--pine) 53%,#2d7a50 62%,var(--pine) 72%,transparent 73%);
+    filter:drop-shadow(0 4px 6px rgba(0,0,0,.4));
+  }
+  .wreath i{position:absolute;width:9%;aspect-ratio:1;border-radius:50%;background:#d23a3a;box-shadow:0 0 4px rgba(0,0,0,.4)}
+  .bow{position:absolute;left:50%;bottom:-2%;transform:translateX(-50%);width:34%;height:18%}
+  .bow:before,.bow:after{content:"";position:absolute;top:0;width:50%;height:100%;background:var(--gold);border-radius:50% 50% 50% 50%/60% 60% 40% 40%}
+  .bow:before{left:0;transform:rotate(-18deg)} .bow:after{right:0;transform:rotate(18deg)}
+  .num{
+    position:absolute;left:50%;top:66%;transform:translate(-50%,-50%);
+    font-size:clamp(56px,20vw,84px);color:var(--gold-light);font-weight:bold;
+    text-shadow:0 2px 0 #6b4a17,0 0 18px rgba(241,213,142,.35);
+  }
+  .knob{position:absolute;right:9%;top:52%;width:16px;height:16px;border-radius:50%;
+    background:radial-gradient(circle at 35% 35%,#fff3c4,var(--gold) 45%,#7a5a1d);box-shadow:0 2px 3px rgba(0,0,0,.5)}
+  .tap{
+    position:absolute;left:50%;bottom:-46px;transform:translateX(-50%);white-space:nowrap;
+    font-size:15px;color:var(--gold-light);animation:pulse 1.8s ease-in-out infinite;
+  }
+  .frame.open .tap{display:none}
+  @keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
+  .frame:not(.open) .door{animation:wiggle 4s ease-in-out 1.2s infinite}
+  @keyframes wiggle{0%,86%,100%{transform:rotateY(0)}90%{transform:rotateY(-9deg)}94%{transform:rotateY(-3deg)}}
+
+  .cta{margin-top:64px;opacity:0;transform:translateY(10px);transition:opacity .6s .9s,transform .6s .9s;pointer-events:none}
+  .open-done .cta{opacity:1;transform:none;pointer-events:auto}
+  .btn{
+    display:inline-block;padding:15px 30px;border-radius:999px;text-decoration:none;font-size:18px;
+    background:linear-gradient(180deg,var(--gold-light),var(--gold));color:#3b1f12;font-weight:bold;
+    box-shadow:0 8px 24px rgba(217,178,95,.35);
+  }
+  .count{display:block;margin-top:12px;font-size:13px;opacity:.7}
+
+  /* Calendar strip */
+  .strip{margin-top:40px}
+  .strip h3{font-weight:normal;font-size:14px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:12px}
+  .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  .mini{
+    aspect-ratio:1;border-radius:6px;font:inherit;font-size:17px;border:1px solid rgba(217,178,95,.5);
+    background:rgba(123,30,43,.75);color:var(--gold-light);cursor:pointer;
+  }
+  .mini.past{background:rgba(251,245,232,.12);color:var(--cream)}
+  .mini.today{background:var(--gold);color:#3b1f12;font-weight:bold;box-shadow:0 0 14px rgba(241,213,142,.6)}
+  .mini:disabled{opacity:.35;cursor:default}
+  footer{margin-top:28px;font-size:12px;opacity:.55;line-height:1.5}
+  @media (prefers-reduced-motion:reduce){.door,.cta{transition:none}.frame:not(.open) .door,.tap{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="snow" aria-hidden="true"></canvas>
+<main>
+  <div class="brand">Ask Trevor</div>
+  <h1>The <em>Advent</em> Calendar</h1>
+  <div class="sub">Your pocket sommelier, one door a day</div>
+
+  <div class="frame" id="frame">
+    <div class="inside" aria-live="polite">
+      <div class="glow"></div>
+      <div class="day" id="tipDay"></div>
+      <h2 id="tipTitle"></h2>
+      <p id="tipText"></p>
+    </div>
+    <button class="door" id="door" aria-label="Open today's door">
+      <span class="panel top"></span><span class="panel bottom"></span>
+      <span class="wreath"><i style="left:12%;top:30%"></i><i style="right:14%;top:22%"></i><i style="left:44%;top:4%"></i><i style="right:8%;bottom:34%"></i><i style="left:6%;bottom:40%"></i><span class="bow"></span></span>
+      <span class="num" id="num"></span>
+      <span class="knob"></span>
+    </button>
+    <div class="tap">Tap the door to open</div>
+  </div>
+
+  <div class="cta">
+    <a class="btn" id="go" href="https://asktrevor.app">Ask Trevor now 🍷</a>
+    <span class="count" id="count"></span>
+  </div>
+
+  <section class="strip">
+    <h3>Every door so far</h3>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <footer>Ask Trevor helps you choose wine with your meal. Please enjoy responsibly. drinkaware.co.uk</footer>
+</main>
+
+<script>
+const TREVOR = "https://asktrevor.app";
+const TIPS = [
+  ["Pour decisions, solved","Day one, and Trevor's ready. Show him the wine list and he'll read every page, so you don't have to pretend you did."],
+  ["Food first","Turkey? Turbot? Tikka? Tell Trevor what's on your plate and he'll find the bottle that makes it sing."],
+  ["You name the number","Set a budget and Trevor treats it as sacred. The best bottle under your number, no awkward upsell."],
+  ["Dodge the mark-up","The second-cheapest bottle is the oldest trick in the restaurant book. Trevor sniffs out the one that's actually good value."],
+  ["Who's that wine?","Never heard of it? Trevor has. He'll look it up and give you the lowdown before you commit."],
+  ["Passport ready","Euros, dollars, francs or yen. Trevor reads the prices wherever the menu happens to be."],
+  ["One bottle for the table","Steak, salmon, risotto and someone's 'just a salad'. Give Trevor the whole order and he'll find one bottle that keeps everyone happy."],
+  ["Office party hero","Every work do has one person handed the wine list. This year, be the one who looks like they knew all along."],
+  ["Impress the client","A confident order says a lot. Let Trevor do the homework under the table."],
+  ["In-law diplomacy","Three generations, one bottle, zero arguments. Tell Trevor who's dining and let peace on earth begin at your table."],
+  ["Date night, sorted","Eyes on your date, not the wine list. Trevor's got this one."],
+  ["Just the one glass","Not everyone wants a whole bottle. Ask Trevor which glass is worth it tonight."],
+  ["Roast rules","Beef wants something different to lamb, and the nut roast has opinions too. Trevor knows which is which."],
+  ["The catch-up, at last","The dinner you've rescheduled four times is finally happening. Trevor handles the wine; you handle the gossip."],
+  ["Ask him why","Trevor doesn't just point. Ask why and he'll explain in plain English, so you can sound brilliant repeating it."],
+  ["Trevor gets you","Rioja devotee? Can't stand oaky Chardonnay? Tell him, and every pick gets more you."],
+  ["Rules are for breaking","Red with fish? White with steak? Sometimes the rebel choice is the right one. Ask Trevor before ruling anything out."],
+  ["Away for Christmas","Alps, beaches or family abroad: Trevor speaks fluent wine list in any country."],
+  ["Shake up the usual","Same bottle every time? Dare Trevor to find you something new at the same price."],
+  ["Beat the waiter","The waiter's hovering, the table's waiting. Trevor has an answer before the bread arrives."],
+  ["Spread the cheer","Know someone who always gets handed the list? Send them Trevor. The best stocking filler that costs nothing."],
+  ["Last lunch standing","Final team lunch before the break. Trevor picks the wine; you work on the speech."],
+  ["Cheese, please","Stilton, Brie or a board of everything: tell Trevor what's on it and he'll find its perfect partner."],
+  ["Christmas Eve","Out tonight? Trevor's working the late shift so you don't have to. Show him the list and enjoy the evening."],
+  ["Merry Christmas from Trevor","Thank you for being Trevor's first fans. Every idea you've shared in this group has made him better. Have a wonderful Christmas, and keep him handy for Boxing Day."]
+];
+
+// Today's door, in UK time: 1 before December, 25 after Christmas.
+function ukToday(){
+  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",year:"numeric",month:"numeric",day:"numeric"}).formatToParts(new Date());
+  const get = t => +parts.find(p=>p.type===t).value;
+  const y=get("year"), m=get("month"), d=get("day");
+  if (m===12) return Math.min(d,25);
+  if (m===1 && y>=2027) return 25;
+  return 1;
+}
+const today = ukToday();
+const qs = new URLSearchParams(location.search);
+let day = Math.max(1, Math.min(25, parseInt(qs.get("d")||qs.get("day")||today,10) || today));
+if (day > today && !qs.has("preview")) day = today; // no peeking ahead
+
+const frame = document.getElementById("frame"), door = document.getElementById("door");
+let timer = null;
+
+function show(n){
+  clearInterval(timer);
+  day = n;
+  frame.classList.remove("open"); document.body.classList.remove("open-done");
+  document.getElementById("num").textContent = n;
+  document.getElementById("tipDay").textContent = "Door " + n + " · " + n + " December";
+  document.getElementById("tipTitle").textContent = TIPS[n-1][0];
+  document.getElementById("tipText").textContent = TIPS[n-1][1];
+  document.getElementById("count").textContent = "";
+  door.setAttribute("aria-label","Open door " + n);
+  renderGrid();
+}
+
+function openDoor(){
+  if (frame.classList.contains("open")) { location.href = TREVOR; return; }
+  frame.classList.add("open");
+  try { localStorage.setItem("trevorAdvent"+day, "1"); } catch(e) {}
+  setTimeout(()=>{ document.body.classList.add("open-done"); startCountdown(); }, 900);
+}
+
+function startCountdown(){
+  let s = 6;
+  const el = document.getElementById("count");
+  const tick = () => { el.textContent = "Taking you to Trevor in " + s + "s · tap anywhere to stay"; };
+  tick();
+  timer = setInterval(()=>{ s--; if (s<=0){ clearInterval(timer); location.href = TREVOR; } else tick(); }, 1000);
+}
+// Any tap after opening (outside the button and calendar) cancels the auto-redirect so people can read.
+document.addEventListener("pointerdown", e => {
+  if (!document.body.classList.contains("open-done")) return;
+  if (e.target.closest("#go") || e.target.closest(".door")) return;
+  clearInterval(timer); document.getElementById("count").textContent = "";
+});
+
+function renderGrid(){
+  const g = document.getElementById("grid"); g.innerHTML = "";
+  for (let i=1;i<=25;i++){
+    const b = document.createElement("button");
+    b.className = "mini" + (i===day ? " today" : i<=today ? " past" : "");
+    b.textContent = i<=today ? i : "🔒";
+    b.disabled = i>today;
+    b.setAttribute("aria-label", i<=today ? "Door " + i : "Door " + i + ", opens " + i + " December");
+    b.onclick = () => { show(i); window.scrollTo({top:0,behavior:"smooth"}); };
+    g.appendChild(b);
+  }
+}
+
+door.addEventListener("click", openDoor);
+show(day);
+
+// Snow
+(function(){
+  const c = document.getElementById("snow"), x = c.getContext("2d");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let w,h,flakes;
+  function size(){ w=c.width=innerWidth*devicePixelRatio; h=c.height=innerHeight*devicePixelRatio; c.style.width=innerWidth+"px"; c.style.height=innerHeight+"px";
+    flakes = Array.from({length:Math.round(innerWidth/9)},()=>({x:Math.random()*w,y:Math.random()*h,r:(Math.random()*2+0.8)*devicePixelRatio,s:Math.random()*0.6+0.3,o:Math.random()*Math.PI*2})); }
+  size(); addEventListener("resize",size);
+  (function loop(){
+    x.clearRect(0,0,w,h); x.fillStyle="rgba(255,255,255,.8)";
+    for(const f of flakes){ f.y+=f.s*devicePixelRatio; f.o+=0.01; f.x+=Math.sin(f.o)*0.3*devicePixelRatio;
+      if(f.y>h){f.y=-5;f.x=Math.random()*w}
+      x.beginPath(); x.arc(f.x,f.y,f.r,0,Math.PI*2); x.fill(); }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>
