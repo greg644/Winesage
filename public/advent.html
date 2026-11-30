@@ -160,6 +160,9 @@
 
 <script>
 const TREVOR = "https://asktrevor.app";
+const APPSTORE = "https://apps.apple.com/gb/app/asktrevor/id6771880164";
+// Door 21 quotes the App Store price, so it sends people to the App Store listing.
+const target = n => n === 21 ? APPSTORE : TREVOR;
 const TIPS = [
   ["Pour decisions, solved","Day one, and Trevor's ready. Show him the wine list and he'll read every page, so you don't have to pretend you did."],
   ["Food first","Turkey? Turbot? Tikka? Tell Trevor what's on your plate and he'll find the bottle that makes it sing."],
@@ -181,7 +184,7 @@ const TIPS = [
   ["Away for Christmas","Alps, beaches or family abroad: Trevor speaks fluent wine list in any country."],
   ["Shake up the usual","Same bottle every time? Dare Trevor to find you something new at the same price."],
   ["Beat the waiter","The waiter's hovering, the table's waiting. Trevor has an answer before the bread arrives."],
-  ["Spread the cheer","Know someone who always gets handed the list? Send them Trevor. The best stocking filler that costs nothing."],
+  ["Spread the cheer","Know someone who always gets handed the list? Send them Trevor. The best stocking filler that only costs 99p!"],
   ["Last lunch standing","Final team lunch before the break. Trevor picks the wine; you work on the speech."],
   ["Cheese, please","Stilton, Brie or a board of everything: tell Trevor what's on it and he'll find its perfect partner."],
   ["Christmas Eve","Out tonight? Trevor's working the late shift so you don't have to. Show him the list and enjoy the evening."],
@@ -214,12 +217,15 @@ function show(n){
   document.getElementById("tipTitle").textContent = TIPS[n-1][0];
   document.getElementById("tipText").textContent = TIPS[n-1][1];
   document.getElementById("count").textContent = "";
+  const go = document.getElementById("go");
+  go.href = target(n);
+  go.textContent = n === 21 ? "Get Trevor for 99p 🍷" : "Ask Trevor now 🍷";
   door.setAttribute("aria-label","Open door " + n);
   renderGrid();
 }
 
 function openDoor(){
-  if (frame.classList.contains("open")) { location.href = TREVOR; return; }
+  if (frame.classList.contains("open")) { location.href = target(day); return; }
   frame.classList.add("open");
   try { localStorage.setItem("trevorAdvent"+day, "1"); } catch(e) {}
   setTimeout(()=>{ document.body.classList.add("open-done"); startCountdown(); }, 900);
@@ -228,9 +234,9 @@ function openDoor(){
 function startCountdown(){
   let s = 6;
   const el = document.getElementById("count");
-  const tick = () => { el.textContent = "Taking you to Trevor in " + s + "s · tap anywhere to stay"; };
+  const tick = () => { el.textContent = (day === 21 ? "Taking you to the App Store in " : "Taking you to Trevor in ") + s + "s · tap anywhere to stay"; };
   tick();
-  timer = setInterval(()=>{ s--; if (s<=0){ clearInterval(timer); location.href = TREVOR; } else tick(); }, 1000);
+  timer = setInterval(()=>{ s--; if (s<=0){ clearInterval(timer); location.href = target(day); } else tick(); }, 1000);
 }
 // Any tap after opening (outside the button and calendar) cancels the auto-redirect so people can read.
 document.addEventListener("pointerdown", e => {
