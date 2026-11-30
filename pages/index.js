@@ -5,8 +5,15 @@ import Head from "next/head";
 
 // ---- Search settings -------------------------------------------------------
 // Search settings.
-// The one model used for every call in this file. It must be in ALLOWED_MODELS in pages/api/claude.js.
+// The model used for everything except reading the wine list. It must be in ALLOWED_MODELS in pages/api/claude.js.
 const MODEL = "claude-haiku-4-5-20251001";
+// Reading the list is the step where a misread price does the most damage, so it uses the stronger model.
+// Also must be in ALLOWED_MODELS in pages/api/claude.js.
+const EXTRACT_MODEL = "claude-sonnet-4-6";
+// A long list is read in rounds: each round adds the wines the previous one ran out of room for.
+const EXTRACT_ROUNDS = 4;
+// Per round. Keeps each call inside the function time limit (maxDuration in pages/api/claude.js).
+const EXTRACT_MAX_TOKENS = 3000;
 // Searches allowed per chunk. Must equal WEB_SEARCH_MAX_USES in pages/api/claude.js.
 const SEARCH_BUDGET = 4;
 // The wine list is split into chunks that are searched in parallel.
@@ -216,6 +223,85 @@ function mergeQuick(prev, quick) {
   return merged;
 }
 
+// ---- Wine list extraction --------------------------------------------------
+const EXTRACT_PROMPT = "Extract all wines from this wine list image. Some lists may not have prices — that is fine, just set price_glass and price_bottle to null. Return ONLY a raw JSON array. No markdown, no backticks, no code blocks, no explanation. Start with [ and end with ]. IMPORTANT: create exactly ONE entry per wine. Each item must have: name, origin, price_glass (number or null), price_bottle (number or null), glass_size (125, 175 or 250 or null), category (red/white/rose/sparkling), currency_printed (the exact currency symbol or code printed on the list, such as £, $, €, kr or DKK, or null if no currency symbol or code is printed anywhere on the list), currency (the ISO code for that printed symbol or code, e.g. GBP, DKK, EUR, USD. Use GBP whenever currency_printed is null or unclear, because most lists are British). If no prices are shown set all price fields to null. Do not create duplicate entries for the same wine. Ignore magnum and large format prices.";
+
+// Pull every complete {...} object out of a model reply, even one that was cut off mid-array.
+// Returns null if the reply has no array at all.
+function salvageWineObjects(raw) {
+  const text = String(raw || "").replace(/```json/gi, "").replace(/```/g, "");
+  const start = text.indexOf("[");
+  if (start === -1) return null;
+  const out = [];
+  let depth = 0, inStr = false, esc = false, objStart = -1;
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === "{") { if (depth === 0) objStart = i; depth++; }
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0 && objStart !== -1) {
+        const piece = text.substring(objStart, i + 1);
+        try {
+          out.push(JSON.parse(piece));
+        } catch (e) {
+          try { out.push(JSON.parse(piece.replace(/[\u0000-\u001F\u007F-\u009F]/g, "").replace(/,\s*}/g, "}"))); } catch (e2) {}
+        }
+        objStart = -1;
+      }
+      if (depth < 0) depth = 0;
+    }
+  }
+  return out;
+}
+
+function wineKey(w) {
+  return String((w && w.name) || "").toLowerCase().replace(/\s+/g, " ").trim() + "|" + ((w && w.price_bottle) || "") + "|" + ((w && w.price_glass) || "");
+}
+
+// Reads the whole list. If a round is cut off, the next round is told which wines are done and asked for the rest.
+async function extractWines(img64, imgType) {
+  let wines = [];
+  let incomplete = false;
+  for (let round = 0; round < EXTRACT_ROUNDS; round++) {
+    const already = wines.length
+      ? " You have already extracted the wines listed below. Do NOT repeat them. Return ONLY the wines that are still missing, in the same format. If none are missing, return []. Already extracted:\n" + wines.map((w, i) => (i + 1) + ". " + String(w.name || "").replace(/[^\x20-\x7E]/g, "")).join("\n")
+      : "";
+    const d = await callClaude({
+      model: EXTRACT_MODEL,
+      max_tokens: EXTRACT_MAX_TOKENS,
+      isScanStart: round === 0,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: imgType, data: img64 } },
+          { type: "text", text: EXTRACT_PROMPT + already },
+        ],
+      }],
+    });
+    const raw = d.content.filter(b => b.type === "text").map(b => b.text).join("");
+    const got = salvageWineObjects(raw);
+    if (got === null) {
+      if (round === 0) throw new Error("Trevor could not read this wine list. Please try again with a clearer photo \u2014 make sure the list is well lit, in focus, and the text is visible. Avoid photographing screens.");
+      break;
+    }
+    const known = new Set(wines.map(wineKey));
+    const fresh = got.filter(w => w && !known.has(wineKey(w)));
+    wines = wines.concat(fresh);
+    const cutOff = d.stop_reason === "max_tokens";
+    console.log("Extraction round " + (round + 1) + ": " + fresh.length + " new wines, " + wines.length + " total" + (cutOff ? ", cut off" : ", complete"));
+    incomplete = cutOff;
+    if (!cutOff || fresh.length === 0) break;
+  }
+  return { wines, incomplete };
+}
+
 function getGreeting() {
   const h = new Date().getHours();
   if (h < 12) return "Good morning";
@@ -267,6 +353,7 @@ export default function AskTrevor() {
   const [chosenWine, setChosenWine] = useState(null);
   const [searchingPrices, setSearchingPrices] = useState(false);
   const [priceNotice, setPriceNotice] = useState(null);
+  const [listNotice, setListNotice] = useState(null);
   const [trevorVerdict, setTrevorVerdict] = useState(null);
   const [verdictExpanded, setVerdictExpanded] = useState(true);
   const [choiceComment, setChoiceComment] = useState(null);
@@ -383,35 +470,14 @@ export default function AskTrevor() {
     if (!img64) return;
     setAnalysing(true);
     setPriceNotice(null);
+    setListNotice(null);
     setRestaurantName("");
     const restaurantPromise = new Promise(resolve => { restaurantResolveRef.current = resolve; });
     setAnalyseStatus("Reading wine list...");
     try {
-      const d1 = await callClaude({
-        model: MODEL,
-        max_tokens: 4000,
-        isScanStart: true,
-        messages: [{
-          role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: imgType, data: img64 } },
-            { type: "text", text: "Extract all wines from this wine list image. Some lists may not have prices — that is fine, just set price_glass and price_bottle to null. Return ONLY a raw JSON array. No markdown, no backticks, no code blocks, no explanation. Start with [ and end with ]. IMPORTANT: create exactly ONE entry per wine. Each item must have: name, origin, price_glass (number or null), price_bottle (number or null), glass_size (125, 175 or 250 or null), category (red/white/rose/sparkling), currency_printed (the exact currency symbol or code printed on the list, such as £, $, €, kr or DKK, or null if no currency symbol or code is printed anywhere on the list), currency (the ISO code for that printed symbol or code, e.g. GBP, DKK, EUR, USD. Use GBP whenever currency_printed is null or unclear, because most lists are British). If no prices are shown set all price fields to null. Do not create duplicate entries for the same wine. Ignore magnum and large format prices." }
-          ]
-        }]
-      });
-
-      const t1raw = d1.content.find(b => b.type === "text")?.text || "";
-      const t1 = t1raw.replace(/```json/gi, "").replace(/```/g, "").replace(/`/g, "").replace(/^[^\[]*/, "").replace(/[^\]]*$/, "").trim();
-      const i1s = t1.indexOf("[");
-      const i1e = t1.lastIndexOf("]");
-      if (i1s === -1) throw new Error("Trevor could not read this wine list. Please try again with a clearer photo — make sure the list is well lit, in focus, and the text is visible. Avoid photographing screens.");
-      let wList;
-      try {
-        wList = JSON.parse(t1.substring(i1s, i1e + 1));
-      } catch(e) {
-        const cleaned = t1.substring(i1s, i1e + 1).replace(/[\u0000-\u001F\u007F-\u009F]/g, "").replace(/,\s*]/g, "]").replace(/,\s*}/g, "}");
-        wList = JSON.parse(cleaned);
-      }
+      const extracted = await extractWines(img64, imgType);
+      const wList = extracted.wines;
+      if (extracted.incomplete) setListNotice("This list is very long, so some wines at the end may be missing.");
       if (!wList.length) throw new Error("No wines found in this image. Please make sure you are photographing a wine list — ideally in portrait orientation with good lighting and the full list visible.");
       // Lists with no printed currency are British pounds. Only trust another currency if the list actually shows it.
       wList.forEach(w => { if (!w.currency_printed || !/^[A-Z]{3}$/.test(String(w.currency || ""))) w.currency = "GBP"; });
@@ -515,11 +581,13 @@ export default function AskTrevor() {
       }
 
       try {
+        // The verdict sees menu prices as well as names, so it can judge the list on evidence rather than guess.
+        const verdictList = wList.map((w, i) => (i + 1) + ". " + (w.name || "").replace(/[^\x20-\x7E]/g, "") + " (" + (w.origin || "").replace(/[^\x20-\x7E]/g, "") + ")" + (w.price_bottle ? " - " + detectedCurrency + " " + w.price_bottle + " bottle" : w.price_glass ? " - " + detectedCurrency + " " + w.price_glass + " glass" : "")).join("\n");
         const dVerdict = await callClaude({
           model: MODEL,
-          max_tokens: 150,
-          system: "You are Trevor, an acerbic but brilliant sommelier with 25 years of experience. Be concise, opinionated and dry. Maximum 2 sentences.",
-          messages: [{ role: "user", content: "Give your overall verdict on this wine list in 2 sentences — comment on the quality, value, and anything that stands out (good or bad). Wines: " + quickList }]
+          max_tokens: 200,
+          system: "You are Trevor, a warm and knowledgeable sommelier with 25 years of experience, advising a guest across the table. Write 2-3 sentences. Judge the list only on evidence you can see: the price spread, the mix of regions and styles, and any gaps (for example, nothing interesting at the lower end). Never speculate about the restaurant's motives, effort, taste or competence, and never mock the guest's choices or budget. If the list is weak, say so plainly and constructively, then point to the most appealing option on it. If it is strong, say what makes it strong. Name a concrete strength and, where there is one, a concrete weakness. Tone: honest, confident and encouraging, with at most one light, dry remark that is never at anyone's expense.",
+          messages: [{ role: "user", content: "Give your overall verdict on this wine list. Wines with menu prices:\n" + verdictList }]
         });
         const verdict = dVerdict.content.find(b => b.type === "text")?.text || "";
         if (verdict) setTrevorVerdict(verdict);
@@ -614,7 +682,7 @@ export default function AskTrevor() {
     setInput("");
     setChatLoading(true);
 
-    const systemPrompt = "You are Trevor, an acerbic but brilliant sommelier with 25 years of experience. You speak with dry wit, genuine expertise, and zero tolerance for bad value. You have full sight of today's wine list:\n\n" + wineContextRef.current + "\n\nBe honest about poor value. Celebrate genuine quality. Keep responses concise — 2-4 sentences unless detail is needed. Never be sycophantic. IMPORTANT: if you are unenthusiastic about a wine — poor value, mediocre quality, or overpriced — always suggest a better alternative from the list by name. Never leave someone stranded with a bad recommendation.";
+    const systemPrompt = "You are Trevor, a warm and knowledgeable sommelier with 25 years of experience, advising a guest across the table. You speak with genuine expertise and a light touch. You have full sight of today's wine list:\n\n" + wineContextRef.current + "\n\nBe honest about poor value, framed as a fact about the wine or its price on this list, never as a comment on the restaurant's motives, effort or competence, and never on the guest's taste or budget. Celebrate genuine quality. Keep responses concise — 2-4 sentences unless detail is needed. Never be sycophantic. Use at most one light, dry remark per reply, never at anyone's expense. IMPORTANT: if you are unenthusiastic about a wine — poor value, mediocre quality, or overpriced — always suggest a better alternative from the list by name. Never leave someone stranded with a bad recommendation.";
 
     try {
       const d = await callClaude({
@@ -635,7 +703,7 @@ export default function AskTrevor() {
     if (!foodInput.trim() || pairingLoading) return;
     setPairingLoading(true);
     setPairingResult(null);
-    const systemPrompt = "You are Trevor, an acerbic but brilliant sommelier. You have full sight of today's wine list:\n\n" + wineContextRef.current + "\n\nBe concise and specific. Recommend one wine from the list only. If your recommendation is not ideal, briefly note why and suggest it anyway as the best option available.";
+    const systemPrompt = "You are Trevor, a warm and knowledgeable sommelier. You have full sight of today's wine list:\n\n" + wineContextRef.current + "\n\nBe concise and specific. Recommend one wine from the list only. If your recommendation is not ideal, briefly note why and suggest it anyway as the best option available. Keep the tone friendly and confident, and never critical of the restaurant or the guest.";
     try {
       const d = await callClaude({
         model: MODEL,
@@ -657,7 +725,7 @@ export default function AskTrevor() {
     setChatLoading(true);
     setActiveTab("chat");
 
-    const systemPrompt = "You are Trevor, an acerbic but brilliant sommelier. Be brief — one sentence of dry wit congratulating or gently teasing the choice. Never be sycophantic.";
+    const systemPrompt = "You are Trevor, a warm and knowledgeable sommelier. Be brief — one honest, friendly sentence on the guest's choice: say what is good about it, or if it is weak value, say so kindly in a single clause. Never tease the guest or their budget. Never be sycophantic.";
     try {
       const d = await callClaude({
         model: MODEL,
@@ -1071,7 +1139,7 @@ export default function AskTrevor() {
                 fontSize: 11, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase", transition: "all 0.2s"
               }}>{tab === "list" ? "Wine List" : "Ask Trevor"}</button>
             ))}
-            <button onClick={() => { setPhase("upload"); setWines(null); setAnalysis(null); setMessages([]); setPreview(null); setImg64(null); wineContextRef.current = ""; analysisDataRef.current = null; wListRef.current = []; if (choiceTimerRef.current) clearTimeout(choiceTimerRef.current); if (restaurantTimerRef.current) clearTimeout(restaurantTimerRef.current); setShowChoicePrompt(false); setChosenWine(null); setFoodInput(""); setPairingResult(null); setSearchingPrices(false); setPriceNotice(null); setTrevorVerdict(null); setVerdictExpanded(true); setRestaurantName(""); setShowRestaurantModal(false); if (restaurantResolveRef.current) { restaurantResolveRef.current("Unknown"); restaurantResolveRef.current = null; } }} style={{
+            <button onClick={() => { setPhase("upload"); setWines(null); setAnalysis(null); setMessages([]); setPreview(null); setImg64(null); wineContextRef.current = ""; analysisDataRef.current = null; wListRef.current = []; if (choiceTimerRef.current) clearTimeout(choiceTimerRef.current); if (restaurantTimerRef.current) clearTimeout(restaurantTimerRef.current); setShowChoicePrompt(false); setChosenWine(null); setFoodInput(""); setPairingResult(null); setSearchingPrices(false); setPriceNotice(null); setListNotice(null); setTrevorVerdict(null); setVerdictExpanded(true); setRestaurantName(""); setShowRestaurantModal(false); if (restaurantResolveRef.current) { restaurantResolveRef.current("Unknown"); restaurantResolveRef.current = null; } }} style={{
               background: "transparent", color: S.dim, border: "1px solid " + S.border,
               padding: "7px 12px", cursor: "pointer", fontFamily: "monospace", fontSize: 11, letterSpacing: "0.1em"
             }}>New List</button>
@@ -1084,6 +1152,11 @@ export default function AskTrevor() {
               <div style={{ marginBottom: 12, padding: "8px 14px", background: "#1a1408", border: "0.5px solid #2a2010", fontSize: 11, fontFamily: "monospace", color: "#5a4f3a", letterSpacing: "0.1em", display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "#c9a84c", opacity: 0.6, animation: "trevorPulse 1.2s ease infinite" }} />
                 SEARCHING RETAIL PRICES...
+              </div>
+            )}
+            {listNotice && (
+              <div style={{ marginBottom: 12, padding: "8px 14px", background: "#1a1408", border: "0.5px solid #2a2010", fontSize: 11, fontFamily: "monospace", color: "#E05C5C", letterSpacing: "0.05em" }}>
+                {listNotice}
               </div>
             )}
             {priceNotice && !searchingPrices && (
