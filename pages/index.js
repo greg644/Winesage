@@ -322,12 +322,20 @@ function Stars({ count, max = 5 }) {
   );
 }
 
-function MarkupBadge({ pct, searching, price }) {
+// Value bands, as markup % over UK retail. Sparkling is marked up far less than still wine in restaurants
+// (about 109% median against 189% in the AskTrevorLog scans), so it gets its own bands. They are set so each
+// label covers a similar share of wines as it does for still wine: Good is the lowest ~18%, High the top ~50%.
+function valueBands(category, price) {
+  if (category === "sparkling") return price && price >= 70 ? { good: 30, high: 70 } : { good: 55, high: 120 };
+  return { good: 100, high: price && price < 60 ? 200 : 180 };
+}
+
+function MarkupBadge({ pct, searching, price, category }) {
   if (searching && pct == null) return <span style={{ color: "#3a3020", fontFamily: "monospace", fontSize: 10, letterSpacing: "0.05em" }}>searching...</span>;
   if (pct == null) return <span style={{ color: "#3a3020", fontSize: 12 }}>—</span>;
-  const highThreshold = price && price < 60 ? 200 : 180;
-  const color = pct > highThreshold ? "#E05C5C" : pct > 100 ? "#C9A84C" : "#6BAE75";
-  const label = pct > highThreshold ? "High" : pct > 100 ? "Typical" : "Good";
+  const bands = valueBands(category, price);
+  const color = pct > bands.high ? "#E05C5C" : pct > bands.good ? "#C9A84C" : "#6BAE75";
+  const label = pct > bands.high ? "High" : pct > bands.good ? "Typical" : "Good";
   return <span style={{ color, fontFamily: "monospace", fontSize: 11, fontWeight: 700, letterSpacing: "0.05em" }}>{label}</span>;
 }
 
@@ -923,10 +931,10 @@ export default function AskTrevor() {
 
         const pct = a.markup_pct;
         const wPrice = w.price_bottle || w.price_glass;
-        const shareHighThreshold = wPrice && wPrice < 60 ? 200 : 180;
-        const vLabel = pct == null ? "-" : pct > shareHighThreshold ? "High" : pct > 100 ? "Typical" : "Good";
+        const shareBands = valueBands(w.category, wPrice);
+        const vLabel = pct == null ? "-" : pct > shareBands.high ? "High" : pct > shareBands.good ? "Typical" : "Good";
         ctx.font = "bold 11px monospace";
-        ctx.fillStyle = pct == null ? "#9a8a6a" : pct > shareHighThreshold ? "#E05C5C" : pct > 100 ? "#C9A84C" : "#6BAE75";
+        ctx.fillStyle = pct == null ? "#9a8a6a" : pct > shareBands.high ? "#E05C5C" : pct > shareBands.good ? "#C9A84C" : "#6BAE75";
         ctx.fillText(vLabel, colX[2], y);
 
         ctx.font = "12px Arial";
@@ -1303,7 +1311,7 @@ export default function AskTrevor() {
                           )}
                         </td>
                         <td style={{ padding: "12px 12px", color: S.text, whiteSpace: "nowrap", fontFamily: "monospace" }}>{menuPrice}</td>
-                        <td style={{ padding: "12px 12px", whiteSpace: "nowrap" }}><MarkupBadge pct={w.markup_pct} searching={searchingPrices} price={w.price_bottle || w.price_glass} /></td>
+                        <td style={{ padding: "12px 12px", whiteSpace: "nowrap" }}><MarkupBadge pct={w.markup_pct} searching={searchingPrices} price={w.price_bottle || w.price_glass} category={w.category} /></td>
                         <td style={{ padding: "12px 12px", whiteSpace: "nowrap" }}>{w.quality_stars ? <Stars count={w.quality_stars} /> : "-"}</td>
                         <td className="col-landscape" style={{ padding: "12px 12px", fontSize: "0.68rem", color: S.dim, whiteSpace: "nowrap" }}>{w.vintage_note ? (() => {
                             const vn = w.vintage_note.toLowerCase();
