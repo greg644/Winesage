@@ -127,7 +127,8 @@
   .mini.today{background:var(--gold);color:#3b1f12;font-weight:bold;box-shadow:0 0 14px rgba(241,213,142,.6)}
   .mini:disabled{opacity:.35;cursor:default}
   footer{margin-top:28px;font-size:12px;opacity:.55;line-height:1.5}
-  @media (prefers-reduced-motion:reduce){.door,.cta{transition:none}.frame:not(.open) .door,.tap{animation:none}}
+  /* Reduce Motion: keep the tap-triggered door swing and confetti, drop continuous motion (snow, wobble, pulse). */
+  @media (prefers-reduced-motion:reduce){.frame:not(.open) .door,.tap{animation:none}}
 </style>
 </head>
 <body>
@@ -246,7 +247,6 @@ function openDoor(){
 }
 
 function burst(){
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const c = document.getElementById("confetti"); c.innerHTML = "";
   const colours = ["#d9b25f","#f1d58e","#d23a3a","#2d7a50","#fbf5e8"];
   for (let i=0;i<46;i++){
